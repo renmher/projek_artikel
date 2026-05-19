@@ -1,0 +1,60 @@
+name: Build and Push Docker Image
+
+# Kapan workflow ini jalan:
+# - Setiap push ke branch main
+# - Setiap kali ada tag versi baru (contoh: v1.0.0)
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*.*.*'
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+
+    steps:
+      # Step 1: Ambil kode dari repository
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Step 2: Setup QEMU (untuk support multi-platform build, misal ARM)
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      # Step 3: Setup Docker Buildx (builder yang lebih canggih)
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Step 4: Login ke Docker Hub pakai secret yang kita simpan di GitHub
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # Step 5: Generate tag otomatis
+      # - Push ke main → tag: latest
+      # - Push tag v1.0.0 → tag: 1.0.0 dan latest
+      - name: Extract metadata for Docker
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: renmher/projek
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      # Step 6: Build dan push image ke Docker Hub
+      - name: Build and push
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Cache layer supaya build lebih cepat di run berikutnya
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
